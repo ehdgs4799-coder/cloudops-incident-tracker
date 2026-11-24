@@ -1,12 +1,12 @@
 # import한 Python 모듈
 import os
 import uuid
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import boto3
 import fastapi
 from botocore.exceptions import ClientError
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
 # 모듈 내부의 FastAPI 클래스 인스턴스를 생성
@@ -14,10 +14,14 @@ from pydantic import BaseModel
 
 app = fastapi.FastAPI()
 
-session = boto3.Session()
-dynamodb = session.resource("dynamodb")
-table_name = os.environ["DYNAMODB_TABLE_NAME"]
-table = dynamodb.Table(table_name)
+
+def get_table():
+    session = boto3.Session()
+    dynamodb = session.resource("dynamodb")
+    table_name = os.environ["DYNAMODB_TABLE_NAME"]
+    table = dynamodb.Table(table_name)
+
+    return table
 
 
 class IncidentCreate(BaseModel):
@@ -40,7 +44,7 @@ def get_health():
 
 
 @app.post("/incidents", status_code=201)
-def post_incident(incident: IncidentCreate):
+def post_incident(incident: IncidentCreate, table=Depends(get_table)):  # noqa: B008
     # incident는 Pydantic 모델 객체이고, model_dump()는 모델의 필드와 값을 Python 딕셔너리로 변환
     # 변환 후 Python 딕셔너리 = { "title" : "Server Error", "service": "API", "severity": "HIGH"}
 
@@ -57,14 +61,16 @@ def post_incident(incident: IncidentCreate):
 
 
 @app.get("/incidents")
-def get_incidents():
+def get_incidents(table: Annotated[Any, Depends(get_table)]):
+
     response = table.scan()
 
     return response.get("Items", [])
 
 
 @app.get("/incidents/{incident_id}")
-def get_incident(incident_id: str):
+def get_incident(incident_id: str, table: Annotated[Any, Depends(get_table)]):
+
     response = table.get_item(Key={"incidentId": incident_id})
 
     incident = response.get("Item")
@@ -76,7 +82,12 @@ def get_incident(incident_id: str):
 
 
 @app.patch("/incidents/{incident_id}")
-def patch_incident(incident_id: str, update: IncidentStatusUpdate):
+def patch_incident(
+    incident_id: str,
+    update: IncidentStatusUpdate,
+    table: Annotated[Any, Depends(get_table)],
+):
+
     try:
         response = table.update_item(
             Key={
@@ -97,8 +108,7 @@ def patch_incident(incident_id: str, update: IncidentStatusUpdate):
 
 
 @app.delete("/incidents/{incident_id}", status_code=204)
-def delete_incident(incident_id: str):
-
+def delete_incident(incident_id: str, table: Annotated[Any, Depends(get_table)]):
     try:
         table.delete_item(
             Key={"incidentId": incident_id},
