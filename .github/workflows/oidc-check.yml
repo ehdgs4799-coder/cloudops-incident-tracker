@@ -1,0 +1,32 @@
+name: Verify AWS OIDC
+
+on: workflow_dispatch
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Show OIDC subject
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com')
+            const payload = Buffer.from(token.split('.')[1], 'base64url')
+            core.info(JSON.parse(payload.toString('utf8')).sub)
+
+      - name: Assume deployment role
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          mask-aws-account-id: true
+
+      - name: Verify AWS identity
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        run: aws sts get-caller-identity --query Arn --output text
